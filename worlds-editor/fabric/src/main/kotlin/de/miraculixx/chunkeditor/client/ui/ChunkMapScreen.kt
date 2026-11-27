@@ -37,6 +37,7 @@ import de.miraculixx.common.client.ui.SUBTEXT_COLOR
 import de.miraculixx.common.client.ui.clickSound
 import de.miraculixx.common.client.ui.drawBox
 import de.miraculixx.chunkeditor.client.net.RemoteBackend
+import de.miraculixx.chunkeditor.client.net.RemoteException
 import de.miraculixx.chunkeditor.data.ClipFootprint
 import de.miraculixx.chunkeditor.data.ClipExportResult
 import de.miraculixx.chunkeditor.data.LocalLibrary
@@ -44,6 +45,7 @@ import de.miraculixx.chunkeditor.data.RegionPixels
 import de.miraculixx.chunkeditor.data.SelectionCsv
 import de.miraculixx.chunkeditor.data.SelectionEntry
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -1139,10 +1141,23 @@ internal class ChunkMapScreen(
         val token = scanToken
         scanKey = key
         scanWaiting += action
+        clipMessage = null
         scanProgress = 0 to regions.size
         scanJob = Constants.SCOPE.launch {
-            val result = backend.scan(dim, regions, metric.source, argument, yMin) { done, total ->
-                minecraft.execute { if (generation == loadGen && token == scanToken) scanProgress = done to total }
+            val result = try {
+                backend.scan(dim, regions, metric.source, argument, yMin) { done, total ->
+                    minecraft.execute { if (generation == loadGen && token == scanToken) scanProgress = done to total }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Constants.LOG.warn("Chunk scan failed for {}: {}", dim.labelKey, e.message, e)
+                minecraft.execute {
+                    if (generation != loadGen || token != scanToken) return@execute
+                    cancelScan()
+                    clipMessage = I18n.get((e as? RemoteException)?.key ?: "chunkeditor.map.scan_failed")
+                }
+                return@launch
             }
             minecraft.execute {
                 if (token != scanToken) return@execute

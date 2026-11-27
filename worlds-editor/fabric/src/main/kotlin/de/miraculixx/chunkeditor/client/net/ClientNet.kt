@@ -9,11 +9,12 @@ import de.miraculixx.chunkeditor.net.PROTOCOL_VERSION
 import de.miraculixx.chunkeditor.net.Reassembler
 import de.miraculixx.chunkeditor.net.S2C
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-private const val TIMEOUT_MS = 120_000L
+// Remote request timeout: 30 minutes; 60_000L is one minute in milliseconds, expressed as a Long.
+private const val TIMEOUT_MS = 30 * 60_000L
 
 class RemoteException(val key: String, val argument: String? = null) : Exception(key)
 
@@ -90,7 +91,8 @@ object ClientNet {
         pending[id] = waiting
         return try {
             Net.toServer(id, kind, body)
-            withTimeout(TIMEOUT_MS) { waiting.result.await() }
+            withTimeoutOrNull(TIMEOUT_MS) { waiting.result.await() }
+                ?: throw RemoteException("chunkeditor.remote.error.timeout")
         } finally {
             pending.remove(id)
         }
